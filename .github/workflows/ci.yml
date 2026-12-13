@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bootstrap-go:
+    name: Go bootstrap checks (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOFLAGS: '-mod=readonly'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Verify bootstrap prerequisites
+        run: |
+          test -f go.mod || { echo '::error::Missing go.mod. Initialize the Go module first.'; exit 1; }
+          test -d cmd/gota || { echo '::error::Missing cmd/gota. Add the initial executable first.'; exit 1; }
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: ${{ hashFiles('go.sum') != '' }}
+
+      - name: Verify module dependencies
+        run: go mod verify
+
+      - name: Check formatting
+        run: make fmt-check
+
+      - name: Static analysis
+        run: make vet
+
+      - name: Unit tests
+        run: make test
+
+      - name: Build bootstrap executable
+        run: make build
+
+      - name: Report validation scope
+        run: |
+          echo 'Pure Go bootstrap checks only. Native Wayland/wlroots integration is not validated by this job.' >> "$GITHUB_STEP_SUMMARY"
+
+  bootstrap-race:
+    name: Go race detector (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOFLAGS: '-mod=readonly'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: ${{ hashFiles('go.sum') != '' }}
+
+      - name: Run race detector
+        run: make test-race
+
+# Once the wlroots version and native build contract are validated, scope the
+# pure Go checks to backend-independent packages and add required native build
+# and nested Wayland integration jobs with documented system dependencies.

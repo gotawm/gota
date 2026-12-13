@@ -1,0 +1,35 @@
+# Gota editor defaults. Go source formatting is governed by gofmt.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.go]
+indent_style = tab
+indent_size = tab
+tab_width = 8
+
+[*.{c,h}]
+indent_style = space
+indent_size = 4
+
+[*.{yaml,yml,json,kdl}]
+indent_style = space
+indent_size = 2
+
+[*.{md,markdown}]
+trim_trailing_whitespace = false
+
+[{Makefile,makefile,GNUmakefile,*.mk}]
+indent_style = tab
+indent_size = tab
+tab_width = 8
+
+[*.sh]
+indent_style = space
+indent_size = 4
