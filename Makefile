@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Bootstrap build tooling. Native dependencies will be added after backend validation.
+# Bootstrap tooling and opt-in native backend experiment.
 
 .DEFAULT_GOAL := help
 
@@ -9,7 +9,7 @@ GOFLAGS ?=
 BUILD_DIR := bin
 BINARY := $(BUILD_DIR)/gota
 
-.PHONY: help require-module fmt fmt-check vet test test-race build run check clean
+.PHONY: help require-module fmt fmt-check vet test test-race build run check clean native-build native-check native-test
 
 help: ## List available targets.
 	@printf '%s\n' 'Gota development targets:'
@@ -22,6 +22,9 @@ help: ## List available targets.
 	  build      'Build bin/gota' \
 	  run        'Run Gota from source (use a nested session during development)' \
 	  check      'Check formatting, vet, test and build' \
+	  native-build 'Build isolated wlroots 0.20.2 experiment (requires native development files)' \
+	  native-check 'Vet and compile native experiment tests without opening a display' \
+	  native-test 'Run real nested Wayland/client lifecycle tests (requires Wayland session and foot)' \
 	  clean      'Remove local bin/ build outputs'
 
 require-module:
@@ -52,6 +55,18 @@ run: require-module
 	$(GO) run $(GOFLAGS) ./cmd/gota $(ARGS)
 
 check: fmt-check vet test build
+
+# Opt-in experiment. Default checks and cmd/gota remain backend-independent.
+native-build: require-module
+	mkdir -p $(BUILD_DIR)
+	CGO_ENABLED=1 $(GO) build $(GOFLAGS) -tags wlroots_poc -trimpath -o $(BUILD_DIR)/gota-wlroots-poc ./cmd/gota-wlroots-poc
+
+native-check: require-module
+	CGO_ENABLED=1 $(GO) vet $(GOFLAGS) -tags wlroots_poc ./cmd/gota-wlroots-poc ./internal/backend/wlroots/experiment
+	CGO_ENABLED=1 $(GO) test $(GOFLAGS) -tags wlroots_poc ./internal/backend/wlroots/experiment
+
+native-test: require-module
+	GOTA_NATIVE_TEST=1 CGO_ENABLED=1 $(GO) test $(GOFLAGS) -tags wlroots_poc -count=1 -v ./internal/backend/wlroots/experiment
 
 clean:
 	rm -rf -- ./bin
