@@ -101,6 +101,7 @@ static void new_toplevel(struct wl_listener *listener, void *data) {
     wl_signal_add(&view->toplevel->base->surface->events.unmap, &view->unmap);
     view->destroy.notify = view_destroy;
     wl_signal_add(&view->toplevel->events.destroy, &view->destroy);
+    gotaProbeEvent(probe->handle, GOTA_CREATED, view->id);
 }
 
 static void output_frame(struct wl_listener *listener, void *data) {
@@ -130,6 +131,7 @@ static void output_destroy(struct wl_listener *listener, void *data) {
     wl_list_remove(&probe->output_destroy.link);
     probe->output = NULL;
     probe->scene_output = NULL;
+    gotaProbeEvent(probe->handle, GOTA_OUTPUT_REMOVED, 1);
     if (!probe->closing) probe->error = "nested output closed";
 }
 
@@ -159,6 +161,7 @@ static void new_output(struct wl_listener *listener, void *data) {
     wlr_output_state_set_enabled(&state, true);
     if (!wlr_output_commit_state(output, &state)) probe->error = "enable nested output";
     wlr_output_state_finish(&state);
+    if (!probe->error) gotaProbeEvent(probe->handle, GOTA_OUTPUT_ADDED, 1);
 }
 
 static void backend_destroy(struct wl_listener *listener, void *data) {
@@ -229,14 +232,15 @@ bool gota_probe_dispatch(struct gota_probe *probe) {
     return probe->error == NULL;
 }
 
-void gota_probe_configure(struct gota_probe *probe, uint64_t id, int width, int height) {
+bool gota_probe_configure(struct gota_probe *probe, uint64_t id, int width, int height) {
     struct probe_view *view;
     wl_list_for_each(view, &probe->views, link) {
         if (view->id == id) {
             wlr_xdg_toplevel_set_size(view->toplevel, width, height);
-            return;
+            return true;
         }
     }
+    return false;
 }
 
 void gota_probe_destroy(struct gota_probe *probe) {

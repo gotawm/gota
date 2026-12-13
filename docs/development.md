@@ -2,8 +2,9 @@
 
 Gota's normal executable is still the bootstrap program. The separate
 `gota-wlroots-poc` executable validates native integration for the backend research
-issue. See [ADR 0001](adr/0001-wayland-backend.md) for the comparison, decision,
-ownership rules and limits of the evidence.
+issue. See [ADR 0001](adr/0001-wayland-backend.md) for the backend selection and
+[ADR 0002](adr/0002-backend-interface.md) for the implemented Go session contract,
+fake, compositor boundary and native adapter.
 
 ## Independent Go checks
 
@@ -20,8 +21,9 @@ make check
 
 `make test-race` needs CGO and a C compiler. Other default targets work with
 `CGO_ENABLED=0`; they exclude the experimental native packages. Currently the
-bootstrap package has no unit tests. The existing GitHub workflow checks this Go
-bootstrap path only; it does not validate native integration.
+bootstrap package has no unit tests; backend, fake and compositor unit tests now
+run in the default checks. The GitHub workflow checks these pure Go packages;
+it does not validate native integration.
 
 ## Native prerequisites on Fedora
 
@@ -71,8 +73,9 @@ make native-check
 WLR_RENDERER=pixman ./bin/gota-wlroots-poc -duration 30s
 ```
 
-`native-check` runs native vet and compiles the tests; integration tests skip
-unless `GOTA_NATIVE_TEST=1`. `native-test` explicitly enables them. A missing
+`native-check` runs native vet and the two display-independent adapter buffer
+tests, explicitly disabling real integration tests with `GOTA_NATIVE_TEST=0`.
+`native-test` explicitly enables all integration tests. A missing
 development package is a build error, not a successful fallback.
 
 The probe prints `GOTA_POC_SOCKET=wayland-N` after starting one nested output.
@@ -141,7 +144,7 @@ The system wlroots library would also need instrumentation for complete upstream
 ASan coverage. Allocation-failure injection, leak diagnostics, output close/host
 loss, resize/remap, popups and input tests remain future work.
 
-## Reproducing the temporary development SDK
+## Reproducing the temporary development SDK (Phase 01 history)
 
 The host already had the wlroots 0.20.2 runtime and Wayland development files,
 but lacked wlroots headers. Research used ordinary Fedora RPM payloads extracted
@@ -208,7 +211,7 @@ for optional system features are in the list, even though Gota only exercises
 the nested/Pixman path. The combined recipe above records the individual
 download/extraction steps used, rather than claiming a tested system install.
 
-## Recorded verification results
+## Recorded verification results (Phase 01)
 
 On the recorded Fedora environment:
 
@@ -224,6 +227,71 @@ On the recorded Fedora environment:
 | `GOEXPERIMENT=cgocheck2 WLR_RENDERER=pixman make native-test GOFLAGS=-race` with SDK | Passed |
 | `WLR_RENDERER=pixman make native-test GOFLAGS=-asan` with SDK | Blocked at link, missing libasan runtime; tests not run |
 
-This completes backend feasibility research, not v0.1.0. Next, design the minimal
-backend interface from observed requirements, then implement the production
-nested session, complete window lifecycle and basic keyboard/pointer behavior.
+This completed backend feasibility research, not v0.1.0. The following section
+records the subsequent interface work. Production nested session integration,
+complete window lifecycle and keyboard/pointer behavior remain future work.
+
+## Backend interface validation (Phase 02)
+
+`internal/backend` defines a single-use `Run(context.Context, Handler) error`.
+The context requests shutdown. The synchronous handler receives typed values and
+may return a matching `ConfigureSurface` response to a configure request. The
+pure Go fake and native experiment share lifecycle/stream validation. The core
+only chooses client-selected initial dimensions; it implements no window policy.
+See ADR 0002 for the full signatures and rules.
+
+Native callbacks now only enqueue copied values in a 256-entry buffer. Consumers,
+logging and native configure responses execute after native calls return, on the
+same locked owner thread. Overflow fails the session with `ErrEventOverflow`.
+Return from the owning Run follows cleanup; repeated cancellation is safe,
+concurrent/reentrant Run returns `ErrRunning`, and restart returns `ErrStopped`.
+The legacy POC command still treats normal cancellation as successful termination.
+
+The native development files are now installed on the maintainer's Fedora system.
+This phase verified pkg-config versions wlroots 0.20.2, Wayland 1.26.0, Pixman
+0.46.2, wayland-protocols 1.50, libdrm 2.4.134 and xkbcommon 1.13.1, with Go
+1.27.5 and GCC 16.2.1. No SDK path overrides or package installation were used.
+The maintainer reported visual verification of the Phase 01 foot window with
+Hello, Gota!; Phase 02 automated checks use protocol/lifecycle evidence.
+
+Run from the repository root as a regular user in the existing Wayland session:
+
+```sh
+make fmt-check
+make vet
+make test
+make test-race
+make check
+CGO_ENABLED=0 make check
+make native-build native-check
+WLR_RENDERER=pixman make native-test
+GOEXPERIMENT=cgocheck2 WLR_RENDERER=pixman make native-test GOFLAGS=-race
+```
+
+All commands above passed. The agent used `GOCACHE=/tmp/gota-go-cache` for its
+writable cache; this does not change dependencies or select another native SDK.
+`make check` includes building the bootstrap executable. Default test/race now
+exercise the backend/fake/core packages, with no native imports or active display.
+
+| Verification | Actual result |
+| --- | --- |
+| Pure Go tests | Passed: ordering/transitions, copied data, initial configure policy, injected failures, cancellation/deadlines, concurrent/reentrant calls and terminal behavior |
+| Native check without a display | Two buffer tests passed; ten real integration tests skipped explicitly |
+| Five original POC tests | Passed unchanged, including real foot frames, failure cleanup and live-client shutdown |
+| Five new native contract tests | Passed: foot through the pure Go compositor, exact typed ordering, cancellation with connected client, handler failure, concurrent/reentrant calls and initialization failure |
+| Native race + cgocheck2 | All twelve tests passed (ten real native tests and two buffer tests) |
+
+Native contract tests cancel on observed lifecycle events where possible. Their
+client and synchronization waits have timeouts; the adapter has no worker thread
+or asynchronous event channel. Resource checks cover socket and lock removal.
+No consumer events are emitted during cleanup or after terminal return. The fake
+can script remap notifications, which is not evidence of native remap support.
+
+Native initialization and consumer work can exceed the dispatch poll interval;
+handlers/log writers must not block waiting on this session. AddressSanitizer was
+not rerun in Phase 02. Prior missing-runtime evidence is historical; native memory
+sanitizer coverage, host-loss/output-close scenarios, native resize/remap, input
+and GPU compatibility remain unverified or incomplete.
+
+Next issue: **Implement nested Wayland session** using this contract, preserving
+the experiment as a regression reference.

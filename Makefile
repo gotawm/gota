@@ -23,7 +23,7 @@ help: ## List available targets.
 	  run        'Run Gota from source (use a nested session during development)' \
 	  check      'Check formatting, vet, test and build' \
 	  native-build 'Build isolated wlroots 0.20.2 experiment (requires native development files)' \
-	  native-check 'Vet and compile native experiment tests without opening a display' \
+	  native-check 'Vet and run native adapter unit tests without opening a display' \
 	  native-test 'Run real nested Wayland/client lifecycle tests (requires Wayland session and foot)' \
 	  clean      'Remove local bin/ build outputs'
 
@@ -63,7 +63,7 @@ native-build: require-module
 
 native-check: require-module
 	CGO_ENABLED=1 $(GO) vet $(GOFLAGS) -tags wlroots_poc ./cmd/gota-wlroots-poc ./internal/backend/wlroots/experiment
-	CGO_ENABLED=1 $(GO) test $(GOFLAGS) -tags wlroots_poc ./internal/backend/wlroots/experiment
+	GOTA_NATIVE_TEST=0 CGO_ENABLED=1 $(GO) test $(GOFLAGS) -tags wlroots_poc ./internal/backend/wlroots/experiment
 
 native-test: require-module
 	GOTA_NATIVE_TEST=1 CGO_ENABLED=1 $(GO) test $(GOFLAGS) -tags wlroots_poc -count=1 -v ./internal/backend/wlroots/experiment

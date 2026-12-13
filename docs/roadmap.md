@@ -58,11 +58,13 @@ Items 9 and 10 are proposed verification/release tasks to add if not already cov
 - [x] Validate the selected approach against actual wlroots headers and dependencies.
 - [x] Demonstrate a real nested native integration, not only a mock or successful Go compilation.
 - [x] Review dependency licensing and record the chosen versions and integration approach in an ADR.
-- [ ] Define the smallest backend contract justified by the experiment.
+- [x] Define the smallest backend contract justified by the experiment.
 
 Evidence and remaining limits are recorded in [ADR 0001](adr/0001-wayland-backend.md).
-The interface work remains the next issue; the isolated experiment does not
-complete the production session, window lifecycle or input release criteria.
+[ADR 0002](adr/0002-backend-interface.md) records the contract, fake, pure Go
+compositor boundary and native adapter validation. Implementing the production
+nested session is the next issue. The experiment and contract do not complete
+the production session, window lifecycle or input release criteria.
 
 If the preferred wlroots approach is not viable, document the blocker and evaluate alternatives before proceeding. Do not silently change the project language or promise a backend that cannot be built.
 

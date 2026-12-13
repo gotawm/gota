@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   bootstrap-go:
-    name: Go bootstrap checks (Linux)
+    name: Pure Go checks (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -56,7 +56,7 @@ jobs:
 
       - name: Report validation scope
         run: |
-          echo 'Pure Go bootstrap checks only. Native Wayland/wlroots integration is not validated by this job.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Pure Go backend/core checks. Native Wayland/wlroots integration is not validated by this job.' >> "$GITHUB_STEP_SUMMARY"
 
   bootstrap-race:
     name: Go race detector (Linux)
@@ -79,6 +79,5 @@ jobs:
       - name: Run race detector
         run: make test-race
 
-# Once the wlroots version and native build contract are validated, scope the
-# pure Go checks to backend-independent packages and add required native build
-# and nested Wayland integration jobs with documented system dependencies.
+# Native adapter packages are opt-in behind wlroots_poc. A separate native
+# build/integration job still needs a reproducible nested-session harness.

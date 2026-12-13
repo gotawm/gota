@@ -36,7 +36,7 @@ flowchart TD
     Config[Future KDL configuration] -.-> Core
 ```
 
-Solid edges describe the core design; dotted edges are planned integrations. The initial implementation can be considerably smaller than this diagram. wlroots handles low-level mechanisms; Gota defines the policy of the desktop. [ADR 0001](adr/0001-wayland-backend.md) selects Go + a narrow CGO bridge over wlroots 0.20.2 for the initial nested backend, supported by a real native client experiment. The production backend contract remains pending.
+Solid edges describe the core design; dotted edges are planned integrations. The initial implementation can be considerably smaller than this diagram. wlroots handles low-level mechanisms; Gota defines the policy of the desktop. [ADR 0001](adr/0001-wayland-backend.md) selects Go + a narrow CGO bridge over wlroots 0.20.2 for the initial nested backend. [ADR 0002](adr/0002-backend-interface.md) defines the minimal Go contract validated through that experiment. Production session integration remains pending.
 
 ## 3. Repository organization
 
@@ -78,7 +78,11 @@ the alternatives, exact dependencies, ownership and limitations. This validates
 the integration approach; it does not implement the production session or input
 policy. Build/test instructions are in [development.md](development.md).
 
-Before finalizing the backend interface, evaluate existing Go bindings and a small custom CGO bridge. Compare supported wlroots versions, maintenance, API coverage, ownership semantics, build reproducibility, licenses and the complexity of a real nested client test. An alternative backend requires an explicit architectural decision rather than a silent rewrite.
+[ADR 0002](adr/0002-backend-interface.md) defines the implemented single-use
+`Backend.Run(context.Context, Handler) error` contract. Initialization, dispatch
+and cleanup stay inside one call; context cancellation stops it. The fake and
+experimental native adapter use the same session and stream validation. The
+production nested session remains a later issue.
 
 Record the chosen wlroots version, dependency source, build detection strategy and rationale in an ADR. Use the headers, protocol XML and TinyWL example matching that version. Do not assume that historical bindings or examples compile against current libraries.
 
@@ -91,7 +95,7 @@ The exact resource creation order is version-dependent and must be documented wi
 ### 4.3 CGO ownership and concurrency
 
 - A single owner serializes native operations and compositor state changes. Pin the owning goroutine to its OS thread with `runtime.LockOSThread` when required by the native integration.
-- Dispatch commands from worker goroutines through a bounded queue and a safe event-loop wake-up mechanism. Do not block the event loop on IPC, disk access or long-running tasks.
+- Current event handlers and configure responses execute synchronously on the owner, outside native callbacks. The native callback buffer is bounded at 256 events and fails explicitly on overflow. No worker queue is implemented. Future cross-thread commands require a documented bounded queue/wake-up design. Do not block the event loop on IPC, disk access or long-running tasks.
 - Do not retain unpinned Go pointers in C. Use `runtime/cgo.Handle` or C-owned callback context with an explicit lifetime. Never reinterpret a handle integer as a Go pointer.
 - Document ownership for native resources, listeners, callback handles and any transferred buffers. Distinguish owned resources from borrowed references.
 - Keep C shims limited to ABI adaptation, native callbacks and low-level integration. Window policy remains in Go.
@@ -126,7 +130,14 @@ On map, register the window in the core and arrange or place it. On unmap, remov
 
 Examples of conceptual events: output added/changed/removed, window created/mapped/unmapped/destroyed, surface commit, keyboard input, pointer motion/button, and frame requests. Examples of commands: configure a toplevel, update placement, focus a surface, request close, or schedule rendering.
 
-The backend translates native callbacks into events; the core updates state and returns actions to apply on the owning loop. Exact Go interfaces are deliberately deferred until the backend experiment exposes real requirements. The implementation must account for callback reentrancy and event ordering.
+The implemented contract delivers `Started`, output add/remove and surface
+create/configure-request/map/unmap/destroy value events. A handler may return one
+`ConfigureSurface` response to its current configure request. The native adapter
+applies that response after native dispatch returns, using a live-ID lookup.
+`internal/compositor.Run` supplies only the initial client-selected size policy;
+window management remains future work. IDs are session-local and never reused
+within their kind. Cleanup completes before Run returns and invokes no consumer
+callbacks. See ADR 0002 for ordering, cancellation, validation and errors.
 
 ## 6. Rendering and outputs
 
@@ -214,7 +225,7 @@ GTK4 bindings for Go are a candidate for graphical tools, not a finalized depend
 | Native Wayland, Go-first, Linux, modular monorepo | Project direction |
 | GPL-3.0-or-later for original project code | Project direction |
 | wlroots/CGO integration and exact supported ABI | Initial nested approach accepted in ADR 0001; wlroots 0.20.2 verified with Pixman |
-| Native event-loop adapter and backend contract | Owner-thread experiment validated; production contract pending design |
+| Native event-loop adapter and backend contract | Minimal Go contract, fake, core boundary and experiment adapter implemented; ADR 0002 |
 | Rendering implementation | wlroots scene/Pixman validated in experiment; production rendering pending |
 | Layout state/action API and Nerd semantics | Pending design |
 | KDL parser and schema; Niri importer | Proposed / not selected |
