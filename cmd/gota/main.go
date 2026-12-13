@@ -2,11 +2,21 @@
 
 package main
 
-import "fmt"
+import (
+	"context"
+	"os"
+	"os/signal"
+	"syscall"
+)
 
 var version = "0.1.0-dev"
 
 func main() {
-	fmt.Printf("Gota %s\n", version)
-	fmt.Println("Simple by default. Powerful by choice.")
+	os.Exit(mainCode())
+}
+
+func mainCode() int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return run(ctx, os.Args[1:], os.Stdout, os.Stderr, newNativeBackend)
 }

@@ -1,8 +1,8 @@
-//go:build linux && cgo && wlroots_poc
+//go:build linux && cgo && (wlroots || wlroots_poc)
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package experiment
+package wlroots
 
 import (
 	"context"
@@ -20,6 +20,16 @@ import (
 )
 
 func discardEvent(backend.Event) (backend.Command, error) { return nil, nil }
+
+func requireNative(t *testing.T) {
+	t.Helper()
+	if os.Getenv("GOTA_NATIVE_TEST") != "1" {
+		t.Skip("real nested session required; run make native-test")
+	}
+	if os.Getenv("WAYLAND_DISPLAY") == "" || os.Getenv("XDG_RUNTIME_DIR") == "" {
+		t.Fatal("native tests require an existing Wayland session")
+	}
+}
 
 func assertSocketRemoved(t *testing.T, socket string) {
 	t.Helper()

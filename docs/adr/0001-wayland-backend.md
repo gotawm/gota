@@ -6,6 +6,10 @@
 - Milestone: v0.1.0 — Foundation
 - Work item: Investigate wlroots bindings (no issue number verified).
 
+The verification below records Phase 01. Phase 03 promoted the same bridge to
+`internal/backend/wlroots` and integrated it into `cmd/gota`; see the current
+[development instructions](../development.md#integrated-nested-session-phase-03).
+
 ## Context and requirements
 
 Gota needs a real native Wayland compositor, primarily implemented in Go. Window

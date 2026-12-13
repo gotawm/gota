@@ -51,7 +51,7 @@ jobs:
       - name: Unit tests
         run: make test
 
-      - name: Build bootstrap executable
+      - name: Build dependency-free CLI
         run: make build
 
       - name: Report validation scope
@@ -79,5 +79,5 @@ jobs:
       - name: Run race detector
         run: make test-race
 
-# Native adapter packages are opt-in behind wlroots_poc. A separate native
-# build/integration job still needs a reproducible nested-session harness.
+# Native backend packages are opt-in behind wlroots (and legacy wlroots_poc).
+# A separate native build/integration job still needs a nested-session harness.

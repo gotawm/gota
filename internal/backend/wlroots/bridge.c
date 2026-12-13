@@ -1,4 +1,4 @@
-//go:build linux && cgo && wlroots_poc
+//go:build linux && cgo && (wlroots || wlroots_poc)
 
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
@@ -18,7 +18,7 @@
 #include <wlr/version.h>
 
 #if WLR_VERSION_MAJOR != 0 || WLR_VERSION_MINOR != 20 || WLR_VERSION_MICRO != 2
-#error "This experiment requires wlroots 0.20.2 headers"
+#error "This backend requires wlroots 0.20.2 headers"
 #endif
 
 struct probe_view {
@@ -155,7 +155,7 @@ static void new_output(struct wl_listener *listener, void *data) {
         return;
     }
     wlr_output_create_global(output, probe->display);
-    wlr_wl_output_set_title(output, "Gota wlroots research (no input)");
+    wlr_wl_output_set_title(output, "Gota nested Wayland (no input)");
     struct wlr_output_state state;
     wlr_output_state_init(&state);
     wlr_output_state_set_enabled(&state, true);

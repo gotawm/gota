@@ -29,10 +29,39 @@ A desktop that works out of the box, while remaining entirely yours.
 
 Gota is currently in early development. It is not yet ready for daily use.
 
-An isolated wlroots 0.20.2 experiment has been verified with a real native client
-inside a Wayland session. See the [backend decision](docs/adr/0001-wayland-backend.md)
-and [development instructions](docs/development.md). The default executable is
-still the bootstrap program.
+The main executable can start an explicit nested Wayland session using wlroots
+0.20.2 through the Go compositor core. Native client rendering and graceful
+shutdown are covered by integration tests. Input forwarding, focus management
+and layouts remain unimplemented; this is not a daily-use desktop.
+
+With the [native development dependencies](docs/development.md#native-prerequisites-on-fedora)
+available, run inside an existing Wayland session:
+
+```sh
+make native-build
+./bin/gota --help
+./bin/gota --version
+WLR_RENDERER=pixman ./bin/gota --nested
+```
+
+Gota announces `GOTA_WAYLAND_DISPLAY=wayland-N`. In another terminal, substitute
+that child socket in a command-local override:
+
+```sh
+env WAYLAND_DISPLAY=wayland-N foot --config=/dev/null -- sh -c \
+  'printf "Hello, Gota!\n"; sleep 10'
+```
+
+Stop Gota with Ctrl-C or SIGTERM. Keep the host shell's `WAYLAND_DISPLAY`
+unchanged. With no arguments Gota prints help; session startup always requires
+`--nested`. The dependency-free `make build` produces `bin/gota-cli`, which
+supports help/version and clearly rejects native startup. It does not overwrite
+the native `bin/gota`. No fake backend is used by either executable.
+
+See the [backend decision](docs/adr/0001-wayland-backend.md),
+[Go contract](docs/adr/0002-backend-interface.md) and
+[development instructions](docs/development.md) for build details, regression
+tests, limitations and the retained research executable.
 
 ## Philosophy
 
