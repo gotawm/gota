@@ -36,7 +36,7 @@ flowchart TD
     Config[Future KDL configuration] -.-> Core
 ```
 
-Solid edges describe the core design; dotted edges are planned integrations. The initial implementation can be considerably smaller than this diagram. A graphical backend such as wlroots handles low-level mechanisms; Gota defines the policy of the desktop. The preferred integration is Go + a thin CGO bridge over wlroots, subject to ADR approval after a real nested proof of concept.
+Solid edges describe the core design; dotted edges are planned integrations. The initial implementation can be considerably smaller than this diagram. wlroots handles low-level mechanisms; Gota defines the policy of the desktop. [ADR 0001](adr/0001-wayland-backend.md) selects Go + a narrow CGO bridge over wlroots 0.20.2 for the initial nested backend, supported by a real native client experiment. The production backend contract remains pending.
 
 ## 3. Repository organization
 
@@ -71,6 +71,12 @@ A single Go module, `github.com/gotawm/gota`, will contain the compositor and of
 ## 4. Backend selection and native integration
 
 ### 4.1 Research gate
+
+The isolated `cmd/gota-wlroots-poc` experiment passed nested Wayland/Pixman client
+and lifecycle checks on Fedora 45. [ADR 0001](adr/0001-wayland-backend.md) records
+the alternatives, exact dependencies, ownership and limitations. This validates
+the integration approach; it does not implement the production session or input
+policy. Build/test instructions are in [development.md](development.md).
 
 Before finalizing the backend interface, evaluate existing Go bindings and a small custom CGO bridge. Compare supported wlroots versions, maintenance, API coverage, ownership semantics, build reproducibility, licenses and the complexity of a real nested client test. An alternative backend requires an explicit architectural decision rather than a silent rewrite.
 
@@ -207,9 +213,9 @@ GTK4 bindings for Go are a candidate for graphical tools, not a finalized depend
 | --- | --- |
 | Native Wayland, Go-first, Linux, modular monorepo | Project direction |
 | GPL-3.0-or-later for original project code | Project direction |
-| wlroots/CGO integration and exact supported ABI | Research required |
-| Native event-loop adapter and backend contract | Pending proof of concept |
-| Rendering implementation | Pending backend validation |
+| wlroots/CGO integration and exact supported ABI | Initial nested approach accepted in ADR 0001; wlroots 0.20.2 verified with Pixman |
+| Native event-loop adapter and backend contract | Owner-thread experiment validated; production contract pending design |
+| Rendering implementation | wlroots scene/Pixman validated in experiment; production rendering pending |
 | Layout state/action API and Nerd semantics | Pending design |
 | KDL parser and schema; Niri importer | Proposed / not selected |
 | IPC framing and versioning | Proposed / not selected |

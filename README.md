@@ -29,6 +29,11 @@ A desktop that works out of the box, while remaining entirely yours.
 
 Gota is currently in early development. It is not yet ready for daily use.
 
+An isolated wlroots 0.20.2 experiment has been verified with a real native client
+inside a Wayland session. See the [backend decision](docs/adr/0001-wayland-backend.md)
+and [development instructions](docs/development.md). The default executable is
+still the bootstrap program.
+
 ## Philosophy
 
 - Simple by default.
