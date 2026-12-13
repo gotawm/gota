@@ -14,6 +14,11 @@ Gota is currently in early development. No stable release is available.
 - Initial project documentation covering architecture, development guidelines,
   release milestones, contributions, community conduct, and security reporting.
 - Initial build and continuous integration configuration for Go development.
+- A backend-independent, single-use session contract with typed lifecycle events,
+  initial configure responses, a deterministic fake and a pure Go compositor boundary.
+- Native contract validation through the existing wlroots experiment, with bounded
+  callback buffering and lifecycle/error/cancellation regression tests.
+- ADR 0002 documenting backend ownership, event delivery and shutdown semantics.
 
 <!-- Record completed, user-relevant changes here under Added, Changed,
 Deprecated, Removed, Fixed, or Security. Do not record planned features as

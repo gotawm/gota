@@ -1,7 +1,7 @@
 # ADR 0001: Go with a narrow CGO bridge to wlroots
 
-- Status: **Accepted for the initial nested backend**; the production Go backend
-  contract remains undesigned.
+- Status: **Accepted for the initial nested backend**. The Go contract was
+  subsequently defined in [ADR 0002](0002-backend-interface.md).
 - Date: 2026-12-12
 - Milestone: v0.1.0 — Foundation
 - Work item: Investigate wlroots bindings (no issue number verified).
