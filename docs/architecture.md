@@ -1,6 +1,6 @@
 # Gota — Architecture
 
-> Status: proposed architecture, pre-v0.1.0. This document describes the intended design, not implemented functionality. Backend and API decisions must be validated through experiments and recorded in ADRs.
+> Status: pre-v0.1.0. The native backend, Go contract and explicit nested entry point are implemented as described below. Full desktop, window-management and input sections include planned functionality. Significant backend decisions are recorded in ADRs.
 
 **Simple by default. Powerful by choice.**
 
@@ -36,7 +36,7 @@ flowchart TD
     Config[Future KDL configuration] -.-> Core
 ```
 
-Solid edges describe the core design; dotted edges are planned integrations. The initial implementation can be considerably smaller than this diagram. wlroots handles low-level mechanisms; Gota defines the policy of the desktop. [ADR 0001](adr/0001-wayland-backend.md) selects Go + a narrow CGO bridge over wlroots 0.20.2 for the initial nested backend. [ADR 0002](adr/0002-backend-interface.md) defines the minimal Go contract validated through that experiment. Production session integration remains pending.
+Solid edges describe the core design; dotted edges are planned integrations. The initial implementation is considerably smaller than this diagram. wlroots handles low-level mechanisms; Gota defines the policy of the desktop. [ADR 0001](adr/0001-wayland-backend.md) selects Go + a narrow CGO bridge over wlroots 0.20.2. [ADR 0002](adr/0002-backend-interface.md) defines the minimal Go contract now used by the integrated nested session. Input, full window policy and standalone hardware sessions remain future work.
 
 ## 3. Repository organization
 
@@ -47,7 +47,7 @@ A single Go module, `github.com/gotawm/gota`, will contain the compositor and of
 | `cmd/gota/` | Main executable, startup options, logging and process lifecycle |
 | `cmd/gotactl/` | Future IPC command-line client |
 | `internal/backend/` | Backend contracts and mock implementations |
-| `internal/backend/wlroots/` | Native bindings, C shims, listeners, handles and resource lifetimes |
+| `internal/backend/wlroots/` | Shared nested native backend, C bridge, listeners, handles and resource lifetimes |
 | `internal/compositor/` | Authoritative state, event coordination and window-management policy |
 | `internal/geometry/` | Logical rectangles, points, intersections and coordinate operations |
 | `internal/window/` | Window identifiers and state |
@@ -81,16 +81,36 @@ policy. Build/test instructions are in [development.md](development.md).
 [ADR 0002](adr/0002-backend-interface.md) defines the implemented single-use
 `Backend.Run(context.Context, Handler) error` contract. Initialization, dispatch
 and cleanup stay inside one call; context cancellation stops it. The fake and
-experimental native adapter use the same session and stream validation. The
-production nested session remains a later issue.
+shared native backend use the same session and stream validation. The main
+executable now uses that contract for explicit nested startup.
 
 Record the chosen wlroots version, dependency source, build detection strategy and rationale in an ADR. Use the headers, protocol XML and TinyWL example matching that version. Do not assume that historical bindings or examples compile against current libraries.
 
 ### 4.2 Startup and shutdown
 
+The integrated `cmd/gota` accepts `--nested` only when built with native support.
+Its typed Started-event decorator announces the child socket and passes all
+events/responses through `internal/compositor.Run` and `backend.Backend`. CLI
+help/version and argument validation do not construct or initialize a native
+session. Native startup is explicit; dependency-free builds report unavailability.
+
+The native implementation has been promoted from the experiment into
+`internal/backend/wlroots`, enabled by `linux && cgo && (wlroots || wlroots_poc)`.
+The research executable delegates through a compatibility wrapper; there is one
+C bridge and owner loop. This changes neither ADR 0002's contract nor core policy.
+The default checks build a dependency-free `bin/gota-cli`; `native-build` checks
+Linux and wlroots 0.20.2 prerequisites and builds native `bin/gota` separately.
+
 The initial backend must initialize the Wayland display, event loop, rendering/allocator infrastructure, required globals, seat, output and listening socket as appropriate to the selected API. Register handlers before accepting relevant events. A nested backend connects to the host compositor; Gota exposes a distinct socket for its own clients. Never overwrite the user's existing session environment globally.
 
 The exact resource creation order is version-dependent and must be documented with the implementation. On failure, unwind only initialized resources. On shutdown, stop accepting new work, terminate the event loop safely, disconnect clients and destroy resources in the documented dependency order. Remove native listeners and prevent callbacks before releasing their context. Repeated stop requests must not cause double destruction.
+
+SIGINT/SIGTERM cancel the main context. Cancellation is also checked at the safe
+point after native initialization and before starting the output. Pure
+cancellation returns CLI status 0 after cleanup; joined native failures retain
+status 1. Native blocking calls are not forcibly interrupted. Host loss stops the
+session with an actionable error; a disposable Gota parent/child test validates
+this without terminating the active desktop.
 
 ### 4.3 CGO ownership and concurrency
 
@@ -225,8 +245,8 @@ GTK4 bindings for Go are a candidate for graphical tools, not a finalized depend
 | Native Wayland, Go-first, Linux, modular monorepo | Project direction |
 | GPL-3.0-or-later for original project code | Project direction |
 | wlroots/CGO integration and exact supported ABI | Initial nested approach accepted in ADR 0001; wlroots 0.20.2 verified with Pixman |
-| Native event-loop adapter and backend contract | Minimal Go contract, fake, core boundary and experiment adapter implemented; ADR 0002 |
-| Rendering implementation | wlroots scene/Pixman validated in experiment; production rendering pending |
+| Native event-loop adapter and backend contract | Contract, fake and shared native backend used by integrated `gota --nested`; ADR 0002 |
+| Rendering implementation | wlroots scene/Pixman validated through main and POC; GPU support unverified |
 | Layout state/action API and Nerd semantics | Pending design |
 | KDL parser and schema; Niri importer | Proposed / not selected |
 | IPC framing and versioning | Proposed / not selected |

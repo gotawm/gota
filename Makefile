@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Bootstrap tooling and opt-in native backend experiment.
+# Independent Go checks and explicit native compositor builds.
 
 .DEFAULT_GOAL := help
 
@@ -7,9 +7,11 @@ GO ?= go
 GOFMT ?= gofmt
 GOFLAGS ?=
 BUILD_DIR := bin
-BINARY := $(BUILD_DIR)/gota
+BINARY := $(BUILD_DIR)/gota-cli
+NATIVE_BINARY := $(BUILD_DIR)/gota
+NATIVE_TAGS := wlroots,wlroots_poc
 
-.PHONY: help require-module fmt fmt-check vet test test-race build run check clean native-build native-check native-test
+.PHONY: help require-module fmt fmt-check vet test test-race build run check clean native-requirements native-build native-check native-test
 
 help: ## List available targets.
 	@printf '%s\n' 'Gota development targets:'
@@ -19,10 +21,10 @@ help: ## List available targets.
 	  vet        'Run go vet' \
 	  test       'Run Go tests' \
 	  test-race  'Run Go tests with the race detector (requires CGO and C compiler)' \
-	  build      'Build bin/gota' \
-	  run        'Run Gota from source (use a nested session during development)' \
+	  build      'Build bin/gota-cli without native support or dependencies' \
+	  run        'Build and run native bin/gota (ARGS=--nested starts a session)' \
 	  check      'Check formatting, vet, test and build' \
-	  native-build 'Build isolated wlroots 0.20.2 experiment (requires native development files)' \
+	  native-build 'Build native bin/gota and the POC (requires wlroots 0.20.2 development files)' \
 	  native-check 'Vet and run native adapter unit tests without opening a display' \
 	  native-test 'Run real nested Wayland/client lifecycle tests (requires Wayland session and foot)' \
 	  clean      'Remove local bin/ build outputs'
@@ -49,24 +51,30 @@ test-race: require-module
 
 build: require-module
 	mkdir -p $(BUILD_DIR)
-	$(GO) build $(GOFLAGS) -trimpath -o $(BINARY) ./cmd/gota
+	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -trimpath -o $(BINARY) ./cmd/gota
 
-run: require-module
-	$(GO) run $(GOFLAGS) ./cmd/gota $(ARGS)
+run: native-build
+	./$(NATIVE_BINARY) $(ARGS)
 
 check: fmt-check vet test build
 
-# Opt-in experiment. Default checks and cmd/gota remain backend-independent.
-native-build: require-module
+# Opt-in native code. The default checks and CLI build need no native packages.
+native-requirements: require-module
+	@test "$$($(GO) env GOOS)" = linux || { printf '%s\n' 'Native Gota requires a Linux build target.' >&2; exit 1; }
+	@pkg-config --exact-version=0.20.2 wlroots-0.20 || { printf '%s\n' 'Native Gota requires pkg-config wlroots-0.20 version 0.20.2 and its development dependencies.' >&2; exit 1; }
+
+native-build: native-requirements
 	mkdir -p $(BUILD_DIR)
+	CGO_ENABLED=1 $(GO) build $(GOFLAGS) -tags wlroots -trimpath -o $(NATIVE_BINARY) ./cmd/gota
 	CGO_ENABLED=1 $(GO) build $(GOFLAGS) -tags wlroots_poc -trimpath -o $(BUILD_DIR)/gota-wlroots-poc ./cmd/gota-wlroots-poc
 
-native-check: require-module
-	CGO_ENABLED=1 $(GO) vet $(GOFLAGS) -tags wlroots_poc ./cmd/gota-wlroots-poc ./internal/backend/wlroots/experiment
-	GOTA_NATIVE_TEST=0 CGO_ENABLED=1 $(GO) test $(GOFLAGS) -tags wlroots_poc ./internal/backend/wlroots/experiment
+native-check: native-requirements
+	CGO_ENABLED=1 $(GO) vet $(GOFLAGS) -tags $(NATIVE_TAGS) ./cmd/gota ./cmd/gota-wlroots-poc ./internal/backend/wlroots/...
+	GOTA_NATIVE_TEST=0 CGO_ENABLED=1 $(GO) test $(GOFLAGS) -tags $(NATIVE_TAGS) ./cmd/gota ./internal/backend/wlroots/...
 
-native-test: require-module
-	GOTA_NATIVE_TEST=1 CGO_ENABLED=1 $(GO) test $(GOFLAGS) -tags wlroots_poc -count=1 -v ./internal/backend/wlroots/experiment
+native-test: native-build
+	# Packages with legacy tests share socket names; retain in-package concurrency tests.
+	GOTA_NATIVE_TEST=1 GOTA_TEST_BINARY="$(abspath $(NATIVE_BINARY))" CGO_ENABLED=1 $(GO) test $(GOFLAGS) -p 1 -tags $(NATIVE_TAGS) -count=1 -v ./cmd/gota ./internal/backend/wlroots/...
 
 clean:
 	rm -rf -- ./bin

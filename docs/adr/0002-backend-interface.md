@@ -6,6 +6,12 @@
 - Work item: Design backend interface (no issue number verified).
 - Builds on [ADR 0001](0001-wayland-backend.md).
 
+Implementation update: Phase 03 promoted the native owner/bridge into
+`internal/backend/wlroots` and retained `experiment` as a compatibility wrapper.
+The contract in this decision is unchanged; `cmd/gota --nested` now uses it.
+Current build/verification commands are in
+[development.md](../development.md#integrated-nested-session-phase-03).
+
 ## Context and requirements
 
 The custom bridge to wlroots 0.20.2 is already validated. The maintainer also

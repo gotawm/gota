@@ -62,24 +62,25 @@ Items 9 and 10 are proposed verification/release tasks to add if not already cov
 
 Evidence and remaining limits are recorded in [ADR 0001](adr/0001-wayland-backend.md).
 [ADR 0002](adr/0002-backend-interface.md) records the contract, fake, pure Go
-compositor boundary and native adapter validation. Implementing the production
-nested session is the next issue. The experiment and contract do not complete
-the production session, window lifecycle or input release criteria.
+compositor boundary and native adapter validation. The main executable now starts
+an explicit nested session through that contract, with real client and shutdown
+checks. Basic window lifecycle policy is the next issue; input, resizing and the
+remaining release criteria are still incomplete.
 
 If the preferred wlroots approach is not viable, document the blocker and evaluate alternatives before proceeding. Do not silently change the project language or promise a backend that cannot be built.
 
 ### Release acceptance criteria
 
-- [ ] Go module, license, minimal build tooling and basic CI are present.
-- [ ] A documented build works on the verified Linux development environment with explicit native prerequisites.
-- [ ] Gota starts inside an existing Wayland session and exposes its own usable Wayland socket.
-- [ ] At least one real native `xdg-shell` client connects, maps and renders correctly.
+- [x] Go module, license, minimal build tooling and basic CI are present.
+- [x] A documented build works on the verified Linux development environment with explicit native prerequisites.
+- [x] Gota starts inside an existing Wayland session and exposes its own usable Wayland socket.
+- [x] At least one real native `xdg-shell` client connects, maps and renders correctly in the tested nested/Pixman scenario (protocol/render evidence; Phase 03 visual review remains manual).
 - [ ] Client configure/acknowledge/commit, resizing and frame callbacks work for the supported test scenario.
 - [ ] Keyboard and pointer events reach the client and focus behaves correctly for the supported scenario.
 - [ ] Client unmap, destruction, reconnect/relaunch and compositor shutdown do not leave invalid state or obvious resource leaks in tested scenarios.
-- [ ] Partial initialization failures and normal shutdown produce actionable diagnostics and clean up resources.
-- [ ] Pure Go tests and applicable native integration checks are executed and documented separately.
-- [ ] README and development instructions clearly identify the release as experimental and document known limitations.
+- [x] Partial initialization failures and normal shutdown produce actionable diagnostics and clean up resources in tested cases.
+- [x] Pure Go tests and applicable native integration checks are executed and documented separately.
+- [x] README and development instructions clearly identify the release as experimental and document known limitations.
 
 ### Explicit non-goals
 

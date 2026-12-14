@@ -1,8 +1,8 @@
 # Development
 
-Gota's normal executable is still the bootstrap program. The separate
-`gota-wlroots-poc` executable validates native integration for the backend research
-issue. See [ADR 0001](adr/0001-wayland-backend.md) for the backend selection and
+Gota's native executable starts a nested session explicitly with `--nested`.
+The dependency-free CLI and retained POC have separate build outputs. See
+[ADR 0001](adr/0001-wayland-backend.md) for the backend selection and
 [ADR 0002](adr/0002-backend-interface.md) for the implemented Go session contract,
 fake, compositor boundary and native adapter.
 
@@ -20,9 +20,10 @@ make check
 ```
 
 `make test-race` needs CGO and a C compiler. Other default targets work with
-`CGO_ENABLED=0`; they exclude the experimental native packages. Currently the
-bootstrap package has no unit tests; backend, fake and compositor unit tests now
-run in the default checks. The GitHub workflow checks these pure Go packages;
+`CGO_ENABLED=0`; they exclude the native backend packages. CLI, backend, fake and
+compositor unit tests run in the default checks. `make build` writes `bin/gota-cli`
+with native support explicitly disabled, preserving any native `bin/gota` build.
+The GitHub workflow checks these pure Go packages;
 it does not validate native integration.
 
 ## Native prerequisites on Fedora
@@ -52,10 +53,10 @@ pkg-config --modversion wlroots-0.20 wayland-server pixman-1
 pkg-config --cflags --libs wlroots-0.20 wayland-server pixman-1
 ```
 
-The experiment pins wlroots **0.20.2**, including a compile-time header check;
+The shared native backend pins wlroots **0.20.2**, including a compile-time header check;
 it does not accept 0.18, 0.19 or an unreviewed newer version. There are no new Go
 module dependencies. Installing `wlroots-devel` does not mean Gota will use its
-DRM or X11 backends: the experiment explicitly creates only a Wayland backend.
+DRM or X11 backends: the implementation explicitly creates only a Wayland backend.
 
 Arch's package API reported `wlroots0.20` 0.20.2-1 at research time. Arch builds
 and execution were not tested. AMD and NVIDIA support, GLES2 and Vulkan remain
@@ -70,15 +71,23 @@ socket over the host display variable, launch as root or change session settings
 ```sh
 make native-build
 make native-check
-WLR_RENDERER=pixman ./bin/gota-wlroots-poc -duration 30s
+./bin/gota --help
+./bin/gota --version
+WLR_RENDERER=pixman ./bin/gota --nested
 ```
 
-`native-check` runs native vet and the two display-independent adapter buffer
-tests, explicitly disabling real integration tests with `GOTA_NATIVE_TEST=0`.
+`native-build` checks Linux and pkg-config wlroots-0.20 version 0.20.2, then builds
+`bin/gota` with CGO and the `wlroots` tag. It also builds `bin/gota-wlroots-poc`
+with the legacy `wlroots_poc` tag. Neither silently substitutes a fake backend.
+The shared implementation accepts either tag; pure Go checks enable neither.
+
+`native-check` runs native vet, CLI unit tests, buffer tests and pre-start
+cancellation checks, explicitly disabling real integration tests with `GOTA_NATIVE_TEST=0`.
 `native-test` explicitly enables all integration tests. A missing
 development package is a build error, not a successful fallback.
 
-The probe prints `GOTA_POC_SOCKET=wayland-N` after starting one nested output.
+The integrated executable prints `GOTA_WAYLAND_DISPLAY=wayland-N` after starting
+one nested output. The POC prints `GOTA_POC_SOCKET=wayland-N` instead.
 In another terminal, substitute the **printed child socket** in a command-local
 environment override; leave the first terminal's host environment unchanged:
 
@@ -89,10 +98,10 @@ env WAYLAND_DISPLAY=wayland-N foot --config=/dev/null -- sh -c \
 ```
 
 The manual `wayland-info` example is provided for registry inspection; it was
-not part of the executed verification. The automated test actually ran foot and
-checked its protocol trace. A nested window opens, but this experiment has no
+not part of the executed verification. Automated tests ran foot through the main
+executable and checked its protocol trace. A nested window opens, but this session has no
 input forwarding or focus management. It advertises a seat with no capabilities.
-It exits after the duration, Ctrl-C or SIGTERM, destroying its socket and native
+Gota exits on Ctrl-C or SIGTERM; the POC additionally has a duration. Both destroy their socket and native
 resources. Logs contain surface IDs/lifecycle events and scene commit-call counts,
 not arbitrary client content. Counts do not represent pixel correctness or an
 exact number of physical presentations.
@@ -293,5 +302,143 @@ not rerun in Phase 02. Prior missing-runtime evidence is historical; native memo
 sanitizer coverage, host-loss/output-close scenarios, native resize/remap, input
 and GPU compatibility remain unverified or incomplete.
 
-Next issue: **Implement nested Wayland session** using this contract, preserving
-the experiment as a regression reference.
+At completion of Phase 02, the next issue was integrated nested startup. Phase 03
+below records that implementation and keeps the experiment as a regression reference.
+
+## Integrated nested session (Phase 03)
+
+`cmd/gota` now composes the native backend and existing pure Go compositor through
+the unchanged `backend.Backend` contract. A CLI decorator announces the typed
+Started event, then forwards all events and responses to the core. Native
+operations and pointers remain inside `internal/backend/wlroots`.
+
+The C bridge, callback buffer and owner loop moved from `experiment` into that
+shared package. The experiment is now a thin compatibility wrapper, retaining
+its ready callback, duration and cancellation behavior. There is exactly one C
+bridge; no separate integrated native implementation was added. No new ADR is
+needed because backend selection, policy boundaries and the contract are unchanged.
+
+### CLI and exit statuses
+
+| Invocation | Behavior |
+| --- | --- |
+| `gota`, `gota --help`, `gota -h` | Help, status 0; no native session initialization |
+| `gota --version` | Gota version, status 0; no native session initialization |
+| `gota --nested` | Explicit native startup; no automatic exit timer |
+| Unknown/positional arguments, conflicting actions or `--nested=false` | Useful argument error, status 2 |
+| `gota-cli --nested` or an untagged/CGO-disabled build | Unavailable-native error, status 1; no fallback |
+| Native initialization/dispatch failure or host loss | Error, status 1 after cleanup |
+| SIGINT/SIGTERM or context cancellation without another failure | Status 0 after cleanup |
+
+Signal handling uses context cancellation. Only cancellation errors are normalized
+to success; joined native failures keep their nonzero status. Cancellation is
+checked before initialization and immediately after native initialization returns,
+before starting an output or announcing a socket. Native blocking calls themselves
+are not forcibly interruptible, so cancellation latency is not a hard deadline.
+Run as a regular user. Help/version need no host display; graphical startup does.
+
+### Reproduce the integrated client path
+
+On the verified Fedora system with the native prerequisites already installed:
+
+```sh
+make native-build
+./bin/gota --help
+./bin/gota --version
+WLR_RENDERER=pixman ./bin/gota --nested
+```
+
+Read `GOTA_WAYLAND_DISPLAY=wayland-N` from stdout. In another terminal, replace
+`wayland-N` below with that exact child socket, without globally exporting it:
+
+```sh
+env WAYLAND_DISPLAY=wayland-N foot --config=/dev/null -- sh -c \
+  'printf "Hello, Gota!\n"; sleep 10'
+```
+
+Visually check that the nested Gota window contains the foot output. The seat has
+no input capabilities, so interaction is not supported yet. Let the client exit;
+the server logs configure/map/unmap/destroy. Stop Gota with Ctrl-C, or send SIGTERM
+to its PID. The child socket and matching `.lock` in `$XDG_RUNTIME_DIR` disappear.
+For a bounded research run, use the retained executable instead:
+
+```sh
+WLR_RENDERER=pixman ./bin/gota-wlroots-poc -duration 30s
+```
+
+The automated Phase 03 run launched real foot clients running a Hello, Gota! command,
+verified configure acknowledgement, buffer attachment, surface-specific frame
+completion and successful scene commits through the main executable. This is
+protocol/render-path evidence; **manual visual inspection and pixel comparison
+were not performed in this phase**. The commands above provide that visual check.
+
+### Failure and cleanup verification
+
+| Case | Verification/result |
+| --- | --- |
+| Help/version without display/runtime variables | Actual native executable exits 0 without socket announcement |
+| Missing host variable or nonexistent host socket | Actual executable exits 1 with an actionable diagnostic |
+| Renderer initialization failure | Explicit missing render-node fixture fails before GPU renderer creation; exits 1. Unknown renderer names are unsuitable fault fixtures because upstream selects automatic rendering |
+| Socket creation failure | Absolute host display plus a nonexistent child runtime directory exercises cleanup after partial initialization; exits 1 |
+| Cancellation before startup | Real native factory consumes a canceled context without native startup or announcement |
+| Cancellation during startup | A deterministic context checkpoint cancels after native resource initialization; no Started announcement and the private runtime directory is empty afterward |
+| Live-client SIGINT/SIGTERM | Foot frame completion observed; main exits 0 and socket/lock are removed |
+| Client exits before server | Unmap/destroy observed while Gota stays running; subsequent SIGTERM exits 0 |
+| Native dispatch/host loss | A disposable Gota parent hosts a second Gota; terminating only that parent makes the child report host disconnection with exit 1 and clean up its socket/lock |
+| Other backend dispatch failure | Pure Go CLI test injects a contract failure and verifies nonzero status |
+
+Executable tests use private runtime directories and absolute host socket paths;
+they never terminate the active desktop. Test processes request SIGTERM before
+bounded forced cleanup on a timeout. Native test packages run serially (`-p 1`)
+because older regressions share the host runtime directory and socket names can
+be reused, especially during the race runtime's exit delay. Individual concurrency
+tests and the race detector remain enabled.
+
+### Verification commands
+
+```sh
+make fmt-check
+make vet
+make test
+make test-race
+make check
+CGO_ENABLED=0 make check
+make native-build native-check
+WLR_RENDERER=pixman make native-test
+GOEXPERIMENT=cgocheck2 WLR_RENDERER=pixman make native-test GOFLAGS=-race
+```
+
+`native-test` rebuilds the main and POC binaries with the requested GOFLAGS and
+passes the integrated binary path to the executable tests. Thus the race/pointer
+check command also instruments the actual Gota subprocess, not only its harness.
+The agent uses a writable Go cache under `/tmp`; no SDK overrides, package
+installation, system configuration change or dependency/version change is needed.
+
+The previous twelve native tests remain: five original POC tests in the wrapper
+package and seven contract/buffer tests in the promoted backend package. New
+CLI and executable tests are additional coverage. Pure Go CI still excludes
+native packages, and a separate native CI harness remains future work.
+
+Final Phase 03 results on Fedora 45 x86_64, with installed wlroots 0.20.2,
+Wayland 1.26.0, Pixman 0.46.2, Go 1.27.5 and GCC 16.2.1:
+
+| Executed check | Result |
+| --- | --- |
+| Formatting, vet, pure Go tests, race tests and `make check` | Passed |
+| `CGO_ENABLED=0 make check` | Passed; builds the dependency-free CLI |
+| `make native-build native-check` | Passed; GUI integration tests explicitly skipped by native-check |
+| `WLR_RENDERER=pixman make native-test` | Passed across main, shared backend and POC packages; all twelve earlier tests retained |
+| `GOEXPERIMENT=cgocheck2 WLR_RENDERER=pixman make native-test GOFLAGS=-race` | Passed, including the actual instrumented executable subprocesses |
+| Main SIGINT/SIGTERM with a rendered foot client | Status 0; owned socket and lock removed |
+| Disposable parent loss | Parent status 0, child status 1 with native host-loss diagnostic; both sockets/locks removed |
+| `git diff --check` | Passed |
+
+### Current limitations
+
+Only one nested output and minimal xdg toplevel rendering are implemented.
+Keyboard/pointer forwarding, focus, layouts, full window policy, general resize,
+native remap and popup behavior remain incomplete. GPU support and native memory
+sanitizer coverage are not established by the Pixman tests. Standalone nested
+output closure is not separately automated; tested host loss covers output
+destruction during backend disconnection. The fixed callback buffer still fails
+explicitly on overflow. Next issue: **Implement basic window lifecycle**.
