@@ -64,8 +64,10 @@ Evidence and remaining limits are recorded in [ADR 0001](adr/0001-wayland-backen
 [ADR 0002](adr/0002-backend-interface.md) records the contract, fake, pure Go
 compositor boundary and native adapter validation. The main executable now starts
 an explicit nested session through that contract, with real client and shutdown
-checks. Basic window lifecycle policy is the next issue; input, resizing and the
-remaining release criteria are still incomplete.
+checks. The Go core tracks multiple toplevels through creation, configure, map,
+unmap, remap and destruction. Two-client nested tests cover independent lifetimes.
+The next issue is keyboard and pointer input with basic focus. General resizing
+and broader release validation remain open.
 
 If the preferred wlroots approach is not viable, document the blocker and evaluate alternatives before proceeding. Do not silently change the project language or promise a backend that cannot be built.
 

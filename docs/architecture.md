@@ -50,7 +50,7 @@ A single Go module, `github.com/gotawm/gota`, will contain the compositor and of
 | `internal/backend/wlroots/` | Shared nested native backend, C bridge, listeners, handles and resource lifetimes |
 | `internal/compositor/` | Authoritative state, event coordination and window-management policy |
 | `internal/geometry/` | Logical rectangles, points, intersections and coordinate operations |
-| `internal/window/` | Window identifiers and state |
+| `internal/window/` | Possible future home for shared window models. Current lifecycle state lives in the compositor |
 | `internal/workspace/` | Workspace models and window membership |
 | `internal/layout/` | Layout algorithms and layout-specific state |
 | `internal/output/`, `internal/input/`, `internal/keybind/` | Output and input policy, keybinding actions |
@@ -123,41 +123,42 @@ this without terminating the active desktop.
 
 ## 5. Window lifecycle and event processing
 
-Gota assigns stable identifiers to managed windows. Native surface objects and their lifetime remain owned by the backend. A Wayland surface is not necessarily a top-level window: popups, subsurfaces and future layer surfaces need distinct handling.
+The pure Go compositor owns one private registry per session, keyed by the
+backend's existing `SurfaceID`. Each entry represents a live xdg-shell toplevel.
+The bridge subscribes to `new_toplevel`, so generic surfaces, popups and
+subsurfaces do not become independent windows. IDs increase within the session.
 
-### 5.1 Initial xdg-shell lifecycle
+| Current state | Event | Core action |
+| --- | --- | --- |
+| Absent | Created | Insert the new ID as created |
+| Created or unmapped | Configure requested | Mark configure pending and return `ConfigureSurface{ID: id}` |
+| Configure pending | Mapped | Record mapped |
+| Mapped | Unmapped | Retain the ID as unmapped |
+| Created, configure pending or unmapped | Destroyed | Delete the entry |
+| Any | Session returns | Clear every remaining entry |
 
-```mermaid
-stateDiagram-v2
-    [*] --> Created
-    Created --> AwaitingConfigure: initial commit
-    AwaitingConfigure --> Mapped: configure acknowledged and buffer committed
-    Mapped --> Mapped: resize / surface commit
-    Mapped --> Unmapped: buffer removed / unmap
-    Unmapped --> AwaitingConfigure: remap preparation
-    Created --> Destroyed
-    AwaitingConfigure --> Destroyed
-    Mapped --> Destroyed
-    Unmapped --> Destroyed
-    Destroyed --> [*]
-```
+For each mapping cycle the client commits without a buffer, receives and
+acknowledges a configure serial, then commits a buffer. A null-buffer commit
+unmaps the role. The next bufferless commit starts a new configure cycle for
+the same ID. Destroying a mapped role produces unmap followed by destroy.
+wlroots handles acknowledgements. The core's configure-pending state records a
+policy response and does not claim the client has acknowledged it.
+[Stable xdg-shell protocol](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/1.50/stable/xdg-shell/xdg-shell.xml)
 
-This is a conceptual toplevel model, not a replacement for the protocol state machine. The backend must respect the actual configure/acknowledge/commit sequence, serials, role rules and remapping semantics. A requested size is not necessarily the size of the client's next committed buffer. The core must distinguish desired geometry from committed surface state and avoid assuming synchronous resize.
+The backend runner checks IDs and ordering before policy sees an event. An unknown reference, a zero ID,
+a creation ID at or below its previous high-water mark, or an illegal transition terminates delivery
+with `backend.ErrInvalidEvent`. Output and surface IDs have separate namespaces.
+The compositor handles events and reads or updates the registry only on the
+synchronous session goroutine. Future policy on that goroutine can look up a
+window by ID. The map stays private and no ordering depends on map iteration.
 
-On map, register the window in the core and arrange or place it. On unmap, remove it from the visible layout and choose a valid replacement focus. On destruction, invalidate the identifier and release associated state. Handle destruction from every valid lifecycle state. Never send commands to a destroyed native object.
-
-### 5.2 Event and command flow
-
-Examples of conceptual events: output added/changed/removed, window created/mapped/unmapped/destroyed, surface commit, keyboard input, pointer motion/button, and frame requests. Examples of commands: configure a toplevel, update placement, focus a surface, request close, or schedule rendering.
-
-The implemented contract delivers `Started`, output add/remove and surface
-create/configure-request/map/unmap/destroy value events. A handler may return one
-`ConfigureSurface` response to its current configure request. The native adapter
-applies that response after native dispatch returns, using a live-ID lookup.
-`internal/compositor.Run` supplies only the initial client-selected size policy;
-window management remains future work. IDs are session-local and never reused
-within their kind. Cleanup completes before Run returns and invokes no consumer
-callbacks. See ADR 0002 for ordering, cancellation, validation and errors.
+The native backend owns role pointers, listeners, scene nodes and configure
+serials. Commands are applied by live-ID lookup after dispatch. Shutdown may
+suppress remaining destroy events, so registry cleanup also runs on cancellation,
+backend failure and normal return. Both configure dimensions are zero, allowing
+the client to choose its size. The contract exposes neither committed geometry
+nor application metadata. The registry therefore stores only observed lifecycle
+state. See [ADR 0002](adr/0002-backend-interface.md) for event delivery and cleanup.
 
 ## 6. Rendering and outputs
 

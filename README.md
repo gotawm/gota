@@ -30,8 +30,10 @@ A desktop that works out of the box, while remaining entirely yours.
 Gota is currently in early development. It is not yet ready for daily use.
 
 The main executable can start an explicit nested Wayland session using wlroots
-0.20.2 through the Go compositor core. Native client rendering and graceful
-shutdown are covered by integration tests. Input forwarding, focus management
+0.20.2 through the Go compositor core. The core tracks each xdg toplevel across
+map, unmap and remap until destruction or session shutdown. Two independent
+clients can render in one nested output. See the
+[multiple-client verification instructions](docs/development.md#basic-window-lifecycle-phase-04). Input forwarding, focus management
 and layouts remain unimplemented; this is not a daily-use desktop.
 
 With the [native development dependencies](docs/development.md#native-prerequisites-on-fedora)

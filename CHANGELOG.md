@@ -11,6 +11,11 @@ Gota is currently in early development. No stable release is available.
 
 ### Added
 
+- A session-owned Go registry for xdg toplevel lifecycle state, including remapping
+  under the same ID and cleanup on backend failure or cancellation.
+- A controlled Wayland client test that renders two independent toplevels and
+  remaps the surviving one through the integrated executable.
+
 - Initial project documentation covering architecture, development guidelines,
   release milestones, contributions, community conduct, and security reporting.
 - Initial build and continuous integration configuration for Go development.

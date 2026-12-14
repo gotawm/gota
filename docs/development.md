@@ -433,7 +433,7 @@ Wayland 1.26.0, Pixman 0.46.2, Go 1.27.5 and GCC 16.2.1:
 | Disposable parent loss | Parent status 0, child status 1 with native host-loss diagnostic; both sockets/locks removed |
 | `git diff --check` | Passed |
 
-### Current limitations
+### Limitations at the end of Phase 03
 
 Only one nested output and minimal xdg toplevel rendering are implemented.
 Keyboard/pointer forwarding, focus, layouts, full window policy, general resize,
@@ -441,4 +441,72 @@ native remap and popup behavior remain incomplete. GPU support and native memory
 sanitizer coverage are not established by the Pixman tests. Standalone nested
 output closure is not separately automated; tested host loss covers output
 destruction during backend disconnection. The fixed callback buffer still fails
-explicitly on overflow. Next issue: **Implement basic window lifecycle**.
+explicitly on overflow.
+
+## Basic window lifecycle (Phase 04)
+
+The core tracks each managed xdg toplevel from creation, including the periods
+before its first map and between mapping cycles. Teardown clears the entire
+session registry, even when the backend stops with connected clients. The
+[architecture](architecture.md#5-window-lifecycle-and-event-processing) defines
+the state transitions and the single-owner lookup rule.
+
+For manual verification, start the integrated compositor as a regular user
+inside the host Wayland session.
+
+```sh
+make native-build
+WLR_RENDERER=pixman ./bin/gota --nested
+```
+
+In a second terminal, substitute the announced socket name for `wayland-N`.
+The two foot processes each own a toplevel. Wait for the first map in the
+compositor log before launching the second to make ID assignment predictable.
+
+```sh
+child=wayland-N
+env WAYLAND_DISPLAY="$child" foot --config=/dev/null -- sh -c 'echo First; exec sleep 300' &
+first=$!
+# After the first map appears:
+env WAYLAND_DISPLAY="$child" foot --config=/dev/null -- sh -c 'echo Second; exec sleep 300' &
+second=$!
+# After the second map appears, close the upper window.
+kill -TERM "$second"
+wait "$second"
+```
+
+The windows may overlap. The first window should remain mapped and visible
+after the second disappears. To check ordinary destruction, terminate the first
+foot process with `kill -TERM "$first"` and wait for its unmap and destroy. To
+check shutdown with a connected client, leave the first running and press Ctrl-C
+in Gota's terminal. After Gota exits, check its child socket and lock.
+
+```sh
+test ! -e "$XDG_RUNTIME_DIR/$child" && test ! -e "$XDG_RUNTIME_DIR/$child.lock"
+```
+
+For repeatable same-role remapping, the native suite builds a small test-only
+client using `cc`, `wayland-scanner`, `pkg-config wayland-client` and the
+installed stable xdg-shell XML from `wayland-protocols` (1.50 in this phase).
+Generated bindings and the fixture binary live under `bin/lifecycle-client/`.
+Two separate client processes acknowledge configure, commit a shared-memory
+buffer and wait for their own frame callback. After closing client two, the
+test commands client one to commit a null buffer, request a fresh configure,
+acknowledge it and render another frame on its original role. It checks the
+ordered server events, client exits and socket cleanup. These checks exercise
+the rendering path without comparing output pixels. General resize, input,
+focus, committed geometry and metadata remain outside this phase.
+
+```sh
+make fmt-check vet test test-race check
+CGO_ENABLED=0 make check
+make native-build native-check
+WLR_RENDERER=pixman make native-test
+GOEXPERIMENT=cgocheck2 WLR_RENDERER=pixman make native-test GOFLAGS=-race
+```
+
+On Fedora 45 with wlroots 0.20.2 and Pixman, the pure suite passed all 71
+named tests and subtests in the ordinary, CGO-disabled and race builds. The
+native suite passed all 47 in both the ordinary and race plus `cgocheck2`
+runs. The display-independent native check passed 24 and skipped 17 opt-in
+tests. These counts include parent tests and named subtests in each run.

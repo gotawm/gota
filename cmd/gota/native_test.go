@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -85,8 +86,16 @@ func processEnv(overrides map[string]string) []string {
 
 func startProcess(t *testing.T, ctx context.Context, binary string, args []string, env map[string]string) *testProcess {
 	t.Helper()
+	return startProcessInput(t, ctx, binary, args, env, nil)
+}
+
+func startProcessInput(t *testing.T, ctx context.Context, binary string, args []string, env map[string]string, input *os.File) *testProcess {
+	t.Helper()
 	childCtx, cancel := context.WithCancel(ctx)
 	p := &testProcess{cmd: exec.CommandContext(childCtx, binary, args...), ctx: childCtx, done: make(chan struct{}), out: &processOutput{changed: make(chan struct{}, 1)}, stderr: &processOutput{changed: make(chan struct{}, 1)}}
+	if input != nil {
+		p.cmd.Stdin = input
+	}
 	p.cmd.Env = processEnv(env)
 	p.cmd.Stdout, p.cmd.Stderr = p.out, p.stderr
 	// Even a failing test first requests graceful native cleanup. WaitDelay
@@ -377,4 +386,61 @@ func TestNativeExecutableHostLoss(t *testing.T) {
 	assertSocketGone(t, child, childSocket)
 	assertSocketGone(t, host, hostSocket)
 	t.Log("disposable parent stopped; native child reported host loss with exit 1 and removed its socket")
+}
+
+func TestNativeIndependentWindowsAndRemap(t *testing.T) {
+	binary := nativeExecutable(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	server := startSession(t, ctx, binary, os.Getenv("WAYLAND_DISPLAY"))
+	socket := server.socket(t)
+	startClient := func() (*testProcess, *os.File) {
+		t.Helper()
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		t.Cleanup(func() { writer.Close() })
+		client := startProcessInput(t, ctx, os.Getenv("GOTA_LIFECYCLE_CLIENT"), nil,
+			map[string]string{"WAYLAND_DISPLAY": filepath.Join(server.runtimeDir, socket)}, reader)
+		client.await(t, client.out, func(s string) bool { return strings.Contains(s, "frame 1\n") })
+		return client, writer
+	}
+	send := func(pipe *os.File, action string) {
+		t.Helper()
+		if _, err := io.WriteString(pipe, action); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, a := startClient()
+	second, b := startClient()
+	send(b, "q")
+	if err := second.wait(t); err != nil {
+		t.Fatal(err, second.stderr.snapshot())
+	}
+	server.await(t, server.stderr, func(s string) bool { return strings.Contains(s, "surface=2 destroy\n") })
+	send(a, "r")
+	first.await(t, first.out, func(s string) bool { return strings.Contains(s, "frame 2\n") })
+	send(a, "q")
+	if err := first.wait(t); err != nil {
+		t.Fatal(err, first.stderr.snapshot())
+	}
+	log := server.await(t, server.stderr, func(s string) bool { return strings.Contains(s, "surface=1 destroy\n") })
+	var events []string
+	for line := range strings.SplitSeq(log, "\n") {
+		if strings.HasPrefix(line, "surface=") {
+			events = append(events, line)
+		}
+	}
+	want := []string{"surface=1 configure", "surface=1 map", "surface=2 configure", "surface=2 map",
+		"surface=2 unmap", "surface=2 destroy", "surface=1 unmap", "surface=1 configure", "surface=1 map", "surface=1 unmap", "surface=1 destroy"}
+	if !slices.Equal(events, want) {
+		t.Fatalf("lifecycle events: %v", events)
+	}
+	signalProcess(t, server, syscall.SIGTERM)
+	if err := server.wait(t); err != nil {
+		t.Fatal(err)
+	}
+	assertSocketGone(t, server, socket)
 }

@@ -72,9 +72,17 @@ native-check: native-requirements
 	CGO_ENABLED=1 $(GO) vet $(GOFLAGS) -tags $(NATIVE_TAGS) ./cmd/gota ./cmd/gota-wlroots-poc ./internal/backend/wlroots/...
 	GOTA_NATIVE_TEST=0 CGO_ENABLED=1 $(GO) test $(GOFLAGS) -tags $(NATIVE_TAGS) ./cmd/gota ./internal/backend/wlroots/...
 
-native-test: native-build
+# The real-client fixture uses scanner-generated bindings from the installed XML.
+CLIENT_BUILD := $(BUILD_DIR)/lifecycle-client
+$(CLIENT_BUILD)/client: cmd/gota/testdata/lifecycle-client.c
+	mkdir -p $(CLIENT_BUILD)
+	wayland-scanner client-header "$$(pkg-config --variable=pkgdatadir wayland-protocols)/stable/xdg-shell/xdg-shell.xml" $(CLIENT_BUILD)/xdg-shell-client-protocol.h
+	wayland-scanner private-code "$$(pkg-config --variable=pkgdatadir wayland-protocols)/stable/xdg-shell/xdg-shell.xml" $(CLIENT_BUILD)/xdg-shell-protocol.c
+	$(CC) -Wall -Wextra -Wno-unused-parameter -I$(CLIENT_BUILD) -o $@ $< $(CLIENT_BUILD)/xdg-shell-protocol.c $$(pkg-config --cflags --libs wayland-client)
+
+native-test: native-build $(CLIENT_BUILD)/client
 	# Packages with legacy tests share socket names; retain in-package concurrency tests.
-	GOTA_NATIVE_TEST=1 GOTA_TEST_BINARY="$(abspath $(NATIVE_BINARY))" CGO_ENABLED=1 $(GO) test $(GOFLAGS) -p 1 -tags $(NATIVE_TAGS) -count=1 -v ./cmd/gota ./internal/backend/wlroots/...
+	GOTA_NATIVE_TEST=1 GOTA_LIFECYCLE_CLIENT="$(abspath $(CLIENT_BUILD)/client)" GOTA_TEST_BINARY="$(abspath $(NATIVE_BINARY))" CGO_ENABLED=1 $(GO) test $(GOFLAGS) -p 1 -tags $(NATIVE_TAGS) -count=1 -v ./cmd/gota ./internal/backend/wlroots/...
 
 clean:
 	rm -rf -- ./bin
